@@ -83,7 +83,7 @@ FOOT = """    <footer>
             const btn = document.querySelector('.theme-toggle');
             btn.innerHTML = document.documentElement.getAttribute('data-theme') === 'dark'
                 ? '&#9790;' : '&#9728;';
-            // Swap the still thumbnail for the solve loop while hovered.
+{gallery}            // Swap the still thumbnail for the solve loop while hovered.
             document.querySelectorAll('[data-gif]').forEach(el => {{
                 const box = el.querySelector('.gif-paused') || el;
                 const img = el.querySelector('img');
@@ -121,6 +121,22 @@ FOOT = """    <footer>
 </html>
 """
 
+# Script of the moving hero gallery; only the index page has one.
+GALLERY_JS = """            // Play a clip of the moving gallery only while it is on screen.
+            const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const clips = document.querySelectorAll('.carousel-card video');
+            if (!still && 'IntersectionObserver' in window) {
+                const seen = new IntersectionObserver(entries => {
+                    entries.forEach(entry => {
+                        const clip = entry.target;
+                        if (entry.isIntersecting) clip.play().catch(() => {});
+                        else clip.pause();
+                    });
+                }, { rootMargin: '0px 200px' });
+                clips.forEach(clip => seen.observe(clip));
+            }
+"""
+
 INDEX_BODY = """    <main>
         <section class="hero">
             <div class="container">
@@ -135,10 +151,10 @@ INDEX_BODY = """    <main>
                 </div>
                 <p class="affiliations"><sup>1</sup><a href="https://www.basis.ai/" target="_blank">Basis</a>, <sup>2</sup><a href="https://www.cam.ac.uk/" target="_blank">University of Cambridge</a>, <sup>3</sup><a href="https://www.turing.ac.uk/" target="_blank">The Alan Turing Institute</a>, <sup>4</sup><a href="https://www.princeton.edu/" target="_blank">Princeton University</a>, <sup>5</sup><a href="https://www.cornell.edu/" target="_blank">Cornell University</a></p>
                 <p class="subtitle">Robot Model Discovery Benchmark &mdash; embodied world-model learning and causal discovery</p>
-                <p class="hover-hint">Hover to watch a solve, click for the environment page</p>
-                <div class="gif-grid">
+                <p class="hover-hint">Every clip shows a solve. Hover to pause, click for the environment page.</p>
+            </div>
+            <div class="carousel">
 {hero}
-                </div>
             </div>
         </section>
 
@@ -192,13 +208,37 @@ def esc(text: str) -> str:
     return html.escape(text, quote=True)
 
 
-def hero_cell(env: dict) -> str:
+def hero_card(env: dict, copy: bool) -> str:
+    """One card of the moving hero gallery.
+
+    The cards of the second copy of a row are hidden from assistive
+    technology and from the tab order.
+    """
     s = env["slug"]
-    return (f'                    <a class="gif-cell gif-paused" '
-            f'href="envs/{s}.html" data-gif="assets/gifs/{s}.gif">'
-            f'<img src="assets/thumbnails/{s}.png" alt="{esc(env["title"])}" '
-            f'width="480" height="480">'
+    hidden = ' aria-hidden="true" tabindex="-1"' if copy else ""
+    return (f'                    <a class="carousel-card" '
+            f'href="envs/{s}.html"{hidden}>'
+            f'<video src="assets/videos/{s}.mp4" '
+            f'poster="assets/thumbnails/{s}.png" width="480" height="480" '
+            f'muted loop playsinline preload="none" '
+            f'aria-label="{esc(env["title"])}"></video>'
             f'<span class="label">{esc(env["title"])}</span></a>')
+
+
+def hero_carousel(envs: list) -> str:
+    """Two rows of solve clips that move in opposite directions.
+
+    Each row holds its cards twice, so the move of half a row width loops
+    without a gap.
+    """
+    rows = []
+    for i, row in enumerate((envs[0::2], envs[1::2])):
+        cards = "\n".join(
+            hero_card(e, copy) for copy in (False, True) for e in row)
+        cls = "carousel-track reverse" if i else "carousel-track"
+        rows.append(f'                <div class="{cls}">\n{cards}\n'
+                    f'                </div>')
+    return "\n".join(rows)
 
 
 def card(env: dict) -> str:
@@ -222,10 +262,10 @@ def build_index(envs: list) -> str:
         title="RoboDisco: Robot Model Discovery Benchmark",
         prefix="",
         envs_url=ENVS_URL)
-    page += INDEX_BODY.format(hero="\n".join(hero_cell(e) for e in envs),
+    page += INDEX_BODY.format(hero=hero_carousel(envs),
                               groups=grid,
                               citation=CITATION)
-    page += FOOT.format(envs_url=ENVS_URL)
+    page += FOOT.format(envs_url=ENVS_URL, gallery=GALLERY_JS)
     return page
 
 
@@ -266,7 +306,7 @@ def build_env_page(env: dict, prev: dict, nxt: dict) -> str:
     </main>
 
 """
-    page += FOOT.format(envs_url=ENVS_URL)
+    page += FOOT.format(envs_url=ENVS_URL, gallery="")
     return page
 
 
